@@ -1,0 +1,12 @@
+# Django and API
+Django>=5.2,<6.0
+djangorestframework>=3.16,<4.0
+django-filter>=25.1
+drf-spectacular>=0.28
+django-cors-headers>=4.7
+
+# Configuration and deployment
+python-dotenv>=1.0
+dj-database-url>=2.3
+whitenoise>=6.8
+gunicorn>=23.0
