@@ -83,7 +83,7 @@ python manage.py runserver
 
 После запуска:
 
-- Swagger UI: <http://127.0.0.1:8000/api/docs/>
+- Swagger UI: <http://127.0.0.1:8000/api/docs/> (корень <http://127.0.0.1:8000/> перенаправляет сюда)
 - OpenAPI-схема: <http://127.0.0.1:8000/api/schema/>
 - Админка: <http://127.0.0.1:8000/admin/>
 
