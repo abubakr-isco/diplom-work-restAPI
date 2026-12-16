@@ -1,6 +1,9 @@
+import io
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
@@ -560,3 +563,21 @@ class StatsAPITests(BaseTasksAPITest):
             response = self.client.get(self.daily_url, {"days": value})
             self.assertEqual(response.status_code, 200)
             self.assertEqual(len(response.data["results"]), int(value))
+
+
+class SeedDemoCommandTests(TestCase):
+    def test_seed_demo_creates_tasks_and_is_idempotent(self):
+        call_command("seed_demo", stdout=io.StringIO())
+        call_command("seed_demo", stdout=io.StringIO())
+
+        demo = User.objects.get(username="demo")
+        second = User.objects.get(username="second")
+
+        self.assertTrue(demo.check_password("DemoPass!2026"))
+        self.assertTrue(second.check_password("SecondPass!2026"))
+        self.assertEqual(Category.objects.filter(user=demo).count(), 3)
+        self.assertEqual(Task.objects.filter(user=demo).count(), 12)
+        self.assertEqual(Task.objects.filter(user=demo, status=Task.Status.TODO).count(), 4)
+        self.assertEqual(Task.objects.filter(user=demo, status=Task.Status.IN_PROGRESS).count(), 3)
+        self.assertEqual(Task.objects.filter(user=demo, status=Task.Status.DONE).count(), 5)
+        self.assertEqual(Task.objects.filter(user=second).count(), 2)

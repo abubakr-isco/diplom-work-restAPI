@@ -12,3 +12,6 @@ python manage.py migrate
 if [ -n "$DJANGO_SUPERUSER_USERNAME" ] && [ -n "$DJANGO_SUPERUSER_PASSWORD" ]; then
   python manage.py createsuperuser --noinput || true
 fi
+
+# Тестовый пользователь demo с задачами для проверки на сервере (идемпотентно).
+python manage.py seed_demo
