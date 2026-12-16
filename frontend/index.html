@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#12372A">
+  <title>Ритм — трекер задач</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Экран входа и регистрации -->
+  <div id="auth-view" class="auth-shell">
+    <section class="auth-brand" aria-label="О сервисе">
+      <div class="brand-rings" aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div class="auth-brand-top">
+        <div class="brand-mark">Ритм</div>
+        <p class="auth-tagline">Задачи, которые двигаются в такт вашему дню.</p>
+      </div>
+      <ul class="auth-features">
+        <li>
+          <span class="feature-dot"></span>
+          <div>
+            <strong>Спокойный список</strong>
+            <p>Категории, приоритеты и дедлайны без лишнего шума.</p>
+          </div>
+        </li>
+        <li>
+          <span class="feature-dot"></span>
+          <div>
+            <strong>Видно прогресс</strong>
+            <p>Процент выполненных задач и график по дням.</p>
+          </div>
+        </li>
+        <li>
+          <span class="feature-dot"></span>
+          <div>
+            <strong>Только ваши данные</strong>
+            <p>Каждый пользователь видит лишь собственные задачи.</p>
+          </div>
+        </li>
+      </ul>
+      <p class="auth-brand-foot">REST API · Django · Swagger</p>
+    </section>
+
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="auth-tabs" role="tablist" aria-label="Вход и регистрация">
+          <button type="button" class="auth-tab is-active" id="tab-login" role="tab" aria-selected="true" aria-controls="login-form" data-auth-tab="login">Войти</button>
+          <button type="button" class="auth-tab" id="tab-register" role="tab" aria-selected="false" aria-controls="register-form" data-auth-tab="register">Регистрация</button>
+        </div>
+
+        <div id="login-form-wrap">
+          <h1 class="auth-title">С возвращением</h1>
+          <p class="auth-subtitle">Введите логин и пароль, чтобы открыть свои задачи.</p>
+          <form id="login-form" novalidate>
+            <div class="field">
+              <label for="login-username">Имя пользователя</label>
+              <input id="login-username" name="username" type="text" autocomplete="username" required placeholder="Например, alice">
+            </div>
+            <div class="field">
+              <label for="login-password">Пароль</label>
+              <input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="Ваш пароль">
+            </div>
+            <p class="form-error" id="login-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary btn-wide" id="login-submit">Войти</button>
+          </form>
+        </div>
+
+        <div id="register-form-wrap" hidden>
+          <h1 class="auth-title">Создать аккаунт</h1>
+          <p class="auth-subtitle">Пара полей — и можно записывать задачи.</p>
+          <form id="register-form" novalidate>
+            <div class="field">
+              <label for="register-username">Имя пользователя</label>
+              <input id="register-username" name="username" type="text" autocomplete="username" required maxlength="150" placeholder="Латинские буквы и цифры">
+            </div>
+            <div class="field">
+              <label for="register-email">Email <span class="field-optional">не обязательно</span></label>
+              <input id="register-email" name="email" type="email" autocomplete="email" placeholder="you@example.com">
+            </div>
+            <div class="field">
+              <label for="register-password">Пароль</label>
+              <input id="register-password" name="password" type="password" autocomplete="new-password" required placeholder="Минимум 8 символов">
+              <p class="field-hint">Не короче 8 символов и не только цифры.</p>
+            </div>
+            <div class="field">
+              <label for="register-password2">Повторите пароль</label>
+              <input id="register-password2" name="password2" type="password" autocomplete="new-password" required placeholder="Ещё раз тот же пароль">
+            </div>
+            <p class="form-error" id="register-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary btn-wide" id="register-submit">Зарегистрироваться</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Основное приложение -->
+  <div id="app-view" class="app-shell" hidden>
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand-mark brand-mark-light">Ритм</div>
+        <nav class="side-nav" aria-label="Разделы">
+          <button type="button" class="nav-btn js-nav is-active" data-page="tasks">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            Задачи
+          </button>
+          <button type="button" class="nav-btn js-nav" data-page="progress">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V9m7 10V5m7 14v-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            Прогресс
+          </button>
+        </nav>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="user-chip">
+          <span class="user-avatar" id="user-avatar">A</span>
+          <div>
+            <strong id="user-name">Пользователь</strong>
+            <span>Личный трекер</span>
+          </div>
+        </div>
+        <button type="button" class="logout-btn js-logout">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Выйти
+        </button>
+      </div>
+    </aside>
+
+    <header class="mobile-bar">
+      <div class="brand-mark">Ритм</div>
+      <nav class="mobile-nav" aria-label="Разделы">
+        <button type="button" class="mobile-nav-btn js-nav is-active" data-page="tasks">Задачи</button>
+        <button type="button" class="mobile-nav-btn js-nav" data-page="progress">Прогресс</button>
+      </nav>
+      <button type="button" class="mobile-logout js-logout" aria-label="Выйти">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </header>
+
+    <main class="main">
+      <!-- Страница задач -->
+      <section id="tasks-page" class="page">
+        <header class="page-head">
+          <div>
+            <p class="page-date" id="today-label">Сегодня</p>
+            <h1>Что нужно сделать?</h1>
+          </div>
+          <div class="page-actions">
+            <button type="button" class="btn btn-ghost" id="categories-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              Категории
+            </button>
+            <button type="button" class="btn btn-primary" id="new-task-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+              Новая задача
+            </button>
+          </div>
+        </header>
+
+        <div class="toolbar">
+          <div class="toolbar-row">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <input id="search-input" type="search" placeholder="Поиск по названию и описанию" aria-label="Поиск задач">
+            </div>
+            <div class="field-inline">
+              <label for="ordering-filter">Сортировка</label>
+              <select id="ordering-filter">
+                <option value="-created_at">Сначала новые</option>
+                <option value="deadline">Дедлайн: раньше</option>
+                <option value="-deadline">Дедлайн: позже</option>
+                <option value="-priority">Приоритет: выше</option>
+                <option value="priority">Приоритет: ниже</option>
+                <option value="created_at">Сначала старые</option>
+              </select>
+            </div>
+          </div>
+          <div class="toolbar-row toolbar-filters">
+            <div class="field-inline">
+              <label for="status-filter">Статус</label>
+              <select id="status-filter">
+                <option value="">Все</option>
+                <option value="todo">К выполнению</option>
+                <option value="in_progress">В работе</option>
+                <option value="done">Выполнены</option>
+              </select>
+            </div>
+            <div class="field-inline">
+              <label for="priority-filter">Приоритет</label>
+              <select id="priority-filter">
+                <option value="">Любой</option>
+                <option value="3">Высокий</option>
+                <option value="2">Средний</option>
+                <option value="1">Низкий</option>
+              </select>
+            </div>
+            <div class="field-inline">
+              <label for="category-filter">Категория</label>
+              <select id="category-filter">
+                <option value="">Все категории</option>
+              </select>
+            </div>
+            <label class="check-chip">
+              <input type="checkbox" id="overdue-filter">
+              <span>Только просроченные</span>
+            </label>
+            <button type="button" class="link-btn" id="reset-filters">Сбросить</button>
+          </div>
+        </div>
+
+        <div class="ledger" id="task-ledger" aria-live="polite"></div>
+
+        <div class="pagination" id="pagination" hidden>
+          <button type="button" class="btn btn-ghost btn-small" id="prev-page">Назад</button>
+          <span class="pagination-info" id="pagination-info">Страница 1</span>
+          <button type="button" class="btn btn-ghost btn-small" id="next-page">Вперёд</button>
+        </div>
+      </section>
+
+      <!-- Страница прогресса -->
+      <section id="progress-page" class="page" hidden>
+        <header class="page-head">
+          <div>
+            <p class="page-date">Сводка по вашим задачам</p>
+            <h1>Прогресс</h1>
+          </div>
+        </header>
+
+        <div class="progress-error form-error" id="progress-error" role="alert" hidden></div>
+
+        <div class="progress-top">
+          <article class="ring-panel">
+            <div class="ring-wrap" id="ring-wrap" role="img" aria-label="Процент выполненных задач">
+              <svg viewBox="0 0 220 220" class="ring-svg" aria-hidden="true">
+                <circle cx="110" cy="110" r="88" class="ring-track"/>
+                <circle cx="110" cy="110" r="88" class="ring-fill" id="ring-fill"/>
+              </svg>
+              <div class="ring-center">
+                <strong id="ring-rate">0%</strong>
+                <span>выполнено</span>
+              </div>
+            </div>
+            <p class="ring-caption" id="ring-caption">Пока нет задач — самое время добавить первую.</p>
+          </article>
+
+          <div class="stat-grid" id="stat-grid">
+            <div class="stat-item">
+              <span class="stat-label">Всего задач</span>
+              <strong class="stat-value" id="stat-total">0</strong>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">К выполнению</span>
+              <strong class="stat-value" id="stat-todo">0</strong>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">В работе</span>
+              <strong class="stat-value" id="stat-progress">0</strong>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Выполнено</span>
+              <strong class="stat-value stat-value-done" id="stat-done">0</strong>
+            </div>
+            <div class="stat-item stat-item-wide" id="stat-overdue-item">
+              <span class="stat-label">Просрочено</span>
+              <strong class="stat-value stat-value-overdue" id="stat-overdue">0</strong>
+            </div>
+          </div>
+        </div>
+
+        <article class="chart-panel">
+          <header class="chart-head">
+            <div>
+              <h2>Выполнено по дням</h2>
+              <p id="chart-total">Всего закрыто за период: 0</p>
+            </div>
+            <div class="days-switch" role="group" aria-label="Период графика">
+              <button type="button" class="days-btn js-days is-active" data-days="7">7 дней</button>
+              <button type="button" class="days-btn js-days" data-days="14">14 дней</button>
+              <button type="button" class="days-btn js-days" data-days="30">30 дней</button>
+            </div>
+          </header>
+          <div class="bars" id="daily-bars"></div>
+          <p class="chart-note" id="chart-note" hidden>За этот период выполненных задач пока нет — график оживёт после первых закрытых дел.</p>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- Модальное окно задачи -->
+  <div class="modal-overlay" id="task-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
+      <header class="modal-head">
+        <h2 id="task-modal-title">Новая задача</h2>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <form id="task-form" novalidate>
+        <div class="field">
+          <label for="task-title">Название</label>
+          <input id="task-title" name="title" type="text" required maxlength="200" placeholder="Что нужно сделать?">
+        </div>
+        <div class="field">
+          <label for="task-description">Описание <span class="field-optional">не обязательно</span></label>
+          <textarea id="task-description" name="description" rows="3" placeholder="Детали, ссылки, заметки"></textarea>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="task-category">Категория</label>
+            <select id="task-category" name="category">
+              <option value="">Без категории</option>
+            </select>
+            <button type="button" class="link-btn link-small" id="toggle-new-category">＋ Новая категория</button>
+            <div class="inline-new-category" id="new-category-row" hidden>
+              <input id="new-category-name" type="text" maxlength="50" placeholder="Название категории">
+              <button type="button" class="btn btn-ghost btn-small" id="save-new-category">Добавить</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="task-status">Статус</label>
+            <select id="task-status" name="status">
+              <option value="todo">К выполнению</option>
+              <option value="in_progress">В работе</option>
+              <option value="done">Выполнена</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="task-priority">Приоритет</label>
+            <select id="task-priority" name="priority">
+              <option value="1">Низкий</option>
+              <option value="2" selected>Средний</option>
+              <option value="3">Высокий</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="task-deadline">Дедлайн <span class="field-optional">не обязательно</span></label>
+            <input id="task-deadline" name="deadline" type="date">
+          </div>
+        </div>
+        <p class="form-error" id="task-form-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal>Отмена</button>
+          <button type="submit" class="btn btn-primary" id="task-submit">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Модальное окно категорий -->
+  <div class="modal-overlay" id="categories-modal" hidden>
+    <div class="modal-card modal-card-small" role="dialog" aria-modal="true" aria-labelledby="categories-modal-title">
+      <header class="modal-head">
+        <h2 id="categories-modal-title">Категории</h2>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <form id="category-form" class="category-add-form" novalidate>
+        <input id="category-name-input" type="text" maxlength="50" placeholder="Название новой категории" aria-label="Название новой категории">
+        <button type="submit" class="btn btn-primary btn-small">Добавить</button>
+      </form>
+      <p class="form-error" id="category-error" role="alert" hidden></p>
+      <div class="category-list" id="category-list"></div>
+      <p class="modal-note">Если удалить категорию, её задачи останутся — просто без категории.</p>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
