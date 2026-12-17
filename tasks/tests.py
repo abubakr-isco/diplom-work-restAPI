@@ -1,5 +1,5 @@
 import io
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -9,6 +9,8 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APITestCase
+
+from users.models import Friendship
 
 from .models import Category, Task
 
@@ -581,3 +583,232 @@ class SeedDemoCommandTests(TestCase):
         self.assertEqual(Task.objects.filter(user=demo, status=Task.Status.IN_PROGRESS).count(), 3)
         self.assertEqual(Task.objects.filter(user=demo, status=Task.Status.DONE).count(), 5)
         self.assertEqual(Task.objects.filter(user=second).count(), 2)
+        self.assertTrue(
+            Friendship.objects.filter(
+                from_user=demo,
+                to_user=second,
+                status=Friendship.Status.ACCEPTED,
+            ).exists()
+        )
+
+
+class ActivityAPITests(BaseTasksAPITest):
+    def setUp(self):
+        super().setUp()
+        self.activity_url = reverse("stats-activity")
+
+    def complete_on(self, days_ago, user=None):
+        user = user or self.user
+        today = timezone.localdate()
+        day = today - timedelta(days=days_ago)
+        moment = timezone.make_aware(
+            datetime.combine(day, time(12, 0)),
+            timezone.get_current_timezone(),
+        )
+        return Task.objects.create(
+            user=user,
+            title=f"Выполнено {days_ago} дн. назад",
+            status=Task.Status.DONE,
+            completed_at=moment,
+        )
+
+    def test_activity_requires_authentication(self):
+        response = APIClient().get(self.activity_url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_activity_default_is_364_days(self):
+        response = self.client.get(self.activity_url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["days"], 364)
+        self.assertEqual(len(response.data["results"]), 364)
+        self.assertEqual(
+            response.data["results"][-1]["date"], timezone.localdate().isoformat()
+        )
+
+    def test_activity_counts_streaks_and_active_days(self):
+        self.complete_on(0)
+        self.complete_on(0)
+        self.complete_on(1)
+        self.complete_on(2)
+        self.complete_on(4)
+        self.complete_on(30)
+        self.complete_on(0, user=self.other_user)
+
+        response = self.client.get(self.activity_url, {"days": 7})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_completed"], 5)
+        self.assertEqual(response.data["active_days"], 4)
+        self.assertEqual(response.data["current_streak"], 3)
+        self.assertEqual(response.data["best_streak"], 3)
+        self.assertEqual(len(response.data["results"]), 7)
+
+    def test_current_streak_survives_without_today_and_best_keeps_history(self):
+        self.complete_on(1)
+        self.complete_on(2)
+        self.complete_on(10)
+        self.complete_on(11)
+        self.complete_on(12)
+
+        response = self.client.get(self.activity_url, {"days": 7})
+
+        self.assertEqual(response.data["current_streak"], 2)
+        self.assertEqual(response.data["best_streak"], 3)
+        self.assertEqual(response.data["total_completed"], 2)
+
+    def test_current_streak_is_zero_when_last_completion_was_long_ago(self):
+        self.complete_on(3)
+        self.complete_on(4)
+
+        response = self.client.get(self.activity_url, {"days": 7})
+
+        self.assertEqual(response.data["current_streak"], 0)
+        self.assertEqual(response.data["best_streak"], 2)
+
+    def test_activity_rejects_invalid_days(self):
+        for value in ("0", "366", "-5", "abc", "1.5"):
+            response = self.client.get(self.activity_url, {"days": value})
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, msg=f"days={value}")
+
+    def test_activity_accepts_boundary_values(self):
+        for value in ("1", "365"):
+            response = self.client.get(self.activity_url, {"days": value})
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(len(response.data["results"]), int(value))
+
+
+class LeaderboardAPITests(BaseTasksAPITest):
+    def setUp(self):
+        super().setUp()
+        self.carol = User.objects.create_user(username="carol", password="StrongPass!234")
+        self.dave = User.objects.create_user(username="dave", password="StrongPass!234")
+        self.leaderboard_url = reverse("leaderboard")
+
+        # Проверяем дружбу в обе стороны: alice → bob и carol → alice.
+        Friendship.objects.create(
+            from_user=self.user,
+            to_user=self.other_user,
+            status=Friendship.Status.ACCEPTED,
+            accepted_at=timezone.now(),
+        )
+        Friendship.objects.create(
+            from_user=self.carol,
+            to_user=self.user,
+            status=Friendship.Status.ACCEPTED,
+            accepted_at=timezone.now(),
+        )
+        Friendship.objects.create(
+            from_user=self.carol,
+            to_user=self.dave,
+            status=Friendship.Status.ACCEPTED,
+            accepted_at=timezone.now(),
+        )
+
+        self.complete_on(0, user=self.user)
+        self.complete_on(1, user=self.user)
+        self.complete_on(40, user=self.user)
+        self.complete_on(0, user=self.other_user)
+        self.complete_on(1, user=self.other_user)
+        self.complete_on(2, user=self.other_user)
+        self.complete_on(5, user=self.carol)
+        self.complete_on(20, user=self.carol)
+        self.complete_on(35, user=self.carol)
+        for days_ago in range(6):
+            self.complete_on(days_ago, user=self.dave)
+
+    def complete_on(self, days_ago, user):
+        today = timezone.localdate()
+        day = today - timedelta(days=days_ago)
+        moment = timezone.make_aware(
+            datetime.combine(day, time(12, 0)),
+            timezone.get_current_timezone(),
+        )
+        return Task.objects.create(
+            user=user,
+            title=f"Задача {user.username} {days_ago}",
+            status=Task.Status.DONE,
+            completed_at=moment,
+        )
+
+    def test_leaderboard_requires_authentication(self):
+        response = APIClient().get(self.leaderboard_url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_completed_counts_tasks_not_days(self):
+        for _ in range(3):
+            self.complete_on(0, user=self.user)
+
+        response = self.client.get(self.leaderboard_url, {"period": "week"})
+        alice = next(item for item in response.data["results"] if item["is_me"])
+        self.assertEqual(alice["completed"], 5)
+        self.assertEqual(alice["current_streak"], 2)
+        self.assertEqual(alice["best_streak"], 2)
+
+        month = self.client.get(self.leaderboard_url, {"period": "month"})
+        alice_month = next(item for item in month.data["results"] if item["is_me"])
+        self.assertEqual(alice_month["completed"], 5)
+
+    def test_week_leaderboard_includes_only_me_and_accepted_friends(self):
+        response = self.client.get(self.leaderboard_url, {"period": "week"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["period"], "week")
+        results = response.data["results"]
+        self.assertEqual([item["username"] for item in results], ["bob", "alice", "carol"])
+        self.assertEqual([item["rank"] for item in results], [1, 2, 3])
+        self.assertNotIn("dave", [item["username"] for item in results])
+
+        bob, alice, carol = results
+        self.assertEqual(bob["completed"], 3)
+        self.assertEqual(alice["completed"], 2)
+        self.assertTrue(alice["is_me"])
+        self.assertFalse(bob["is_me"])
+        self.assertEqual(carol["completed"], 1)
+        self.assertEqual(alice["total"], 3)
+        self.assertEqual(alice["completion_rate"], 100.0)
+        self.assertEqual(alice["current_streak"], 2)
+        self.assertEqual(alice["best_streak"], 2)
+        self.assertEqual(bob["current_streak"], 3)
+
+    def test_month_and_all_periods_count_history(self):
+        month = self.client.get(self.leaderboard_url, {"period": "month"}).data["results"]
+        all_time = self.client.get(self.leaderboard_url, {"period": "all"}).data["results"]
+
+        alice_month = next(item for item in month if item["username"] == "alice")
+        carol_month = next(item for item in month if item["username"] == "carol")
+        self.assertEqual(alice_month["completed"], 2)
+        self.assertEqual(carol_month["completed"], 2)
+
+        alice_all = next(item for item in all_time if item["username"] == "alice")
+        carol_all = next(item for item in all_time if item["username"] == "carol")
+        self.assertEqual(alice_all["completed"], 3)
+        self.assertEqual(carol_all["completed"], 3)
+        # При равенстве выполненных выше тот, у кого длиннее текущая серия.
+        self.assertEqual(
+            [item["username"] for item in all_time],
+            ["bob", "alice", "carol"],
+        )
+
+    def test_default_period_is_week_and_invalid_period_returns_400(self):
+        response = self.client.get(self.leaderboard_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["period"], "week")
+
+        invalid = self.client.get(self.leaderboard_url, {"period": "year"})
+        self.assertEqual(invalid.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("period", invalid.data)
+
+    def test_user_without_friends_sees_only_self(self):
+        lonely = User.objects.create_user(username="lonely", password="StrongPass!234")
+        token = Token.objects.create(user=lonely)
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+
+        response = client.get(self.leaderboard_url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 1)
+        self.assertEqual(response.data["results"][0]["username"], "lonely")
+        self.assertEqual(response.data["results"][0]["rank"], 1)
+        self.assertTrue(response.data["results"][0]["is_me"])
