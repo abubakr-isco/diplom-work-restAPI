@@ -58,6 +58,9 @@
     editingTask: null,
     currentPage: "tasks",
     dailyDays: 7,
+    activityDays: 364,
+    leaderboardPeriod: "week",
+    friendsData: { friends: [], incoming: [], outgoing: [] },
     searchTimer: null,
   };
 
@@ -128,6 +131,34 @@
       month: "long",
       year: "numeric",
     }).format(parseISODate(value));
+  }
+
+  function formatMemberSince(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat("ru-RU", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(date);
+  }
+
+  function avatarTone(username) {
+    let sum = 0;
+    for (const char of String(username || "")) {
+      sum = (sum + char.codePointAt(0)) % 5;
+    }
+    return sum;
+  }
+
+  function avatarHtml(username, extraClass = "") {
+    const initial = String(username || "?").trim().charAt(0).toUpperCase() || "?";
+    return `<span class="friend-avatar avatar-${avatarTone(username)} ${extraClass}">${escapeHtml(initial)}</span>`;
+  }
+
+  function formatRate(rate) {
+    const number = Number(rate) || 0;
+    return `${Number.isInteger(number) ? number : number.toFixed(1)}%`;
   }
 
   function formatApiError(data, status) {
@@ -417,6 +448,15 @@
     $$(".js-days").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.days === "7");
     });
+    state.activityDays = 364;
+    $$(".js-activity-days").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.days === "364");
+    });
+    state.leaderboardPeriod = "week";
+    $$(".js-lb-period").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.period === "week");
+    });
+    state.friendsData = { friends: [], incoming: [], outgoing: [] };
     syncFilterControls();
     await loadCategories();
     switchPage("tasks");
@@ -929,12 +969,24 @@
   async function loadStats() {
     setError(els.progressError, "");
     try {
-      const [summary, daily] = await Promise.all([
+      const [summary, daily, activity] = await Promise.all([
         api("/api/stats/summary/"),
         api(`/api/stats/daily/?days=${state.dailyDays}`),
+        api(`/api/stats/activity/?days=${state.activityDays}`),
       ]);
       renderSummary(summary);
       renderDaily(daily);
+      renderActivity(activity);
+    } catch (error) {
+      if (error.status !== 401) setError(els.progressError, error.message);
+    }
+  }
+
+  async function loadActivity() {
+    setError(els.progressError, "");
+    try {
+      const activity = await api(`/api/stats/activity/?days=${state.activityDays}`);
+      renderActivity(activity);
     } catch (error) {
       if (error.status !== 401) setError(els.progressError, error.message);
     }
@@ -1004,6 +1056,377 @@
     els.chartNote.hidden = counts.some((count) => count > 0);
   }
 
+  /* ---------- Activity heatmap (GitHub style) ---------- */
+
+  function activityLevel(count, maxCount) {
+    if (count <= 0) return 0;
+    if (maxCount <= 1) return 4;
+    const ratio = count / maxCount;
+    if (ratio <= 0.25) return 1;
+    if (ratio <= 0.5) return 2;
+    if (ratio <= 0.75) return 3;
+    return 4;
+  }
+
+  function renderHeatmap(results) {
+    const today = localISODate();
+    const monthNames = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+    const items = results.map((item) => ({
+      date: item.date,
+      completed: Number(item.completed) || 0,
+    }));
+    const maxCount = Math.max(0, ...items.map((item) => item.completed));
+
+    // Выравниваем календарь по неделям: столбец — неделя, строки — Пн…Вс.
+    const cells = [];
+    if (items.length) {
+      const firstDay = parseISODate(items[0].date).getDay();
+      const leading = (firstDay + 6) % 7;
+      for (let i = 0; i < leading; i += 1) cells.push(null);
+      cells.push(...items);
+      while (cells.length % 7 !== 0) cells.push(null);
+    }
+
+    const weeks = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      weeks.push(cells.slice(i, i + 7));
+    }
+
+    const monthLabels = [];
+    let previousMonth = null;
+    weeks.forEach((week, weekIndex) => {
+      const first = week.find(Boolean);
+      if (!first) return;
+      const month = parseISODate(first.date).getMonth();
+      if (month !== previousMonth) {
+        monthLabels.push({ index: weekIndex, label: monthNames[month] });
+        previousMonth = month;
+      }
+    });
+
+    const columns = `repeat(${Math.max(weeks.length, 1)}, var(--hm-size))`;
+    els.heatmapMonths.style.gridTemplateColumns = columns;
+    els.heatmapMonths.innerHTML = monthLabels
+      .map(
+        (item) =>
+          `<span class="heatmap-month" style="grid-column:${item.index + 1}">${escapeHtml(item.label)}</span>`
+      )
+      .join("");
+
+    els.activityHeatmap.style.gridTemplateColumns = columns;
+    els.activityHeatmap.innerHTML = weeks
+      .map((week) =>
+        week
+          .map((day) => {
+            if (!day) return '<span class="hm-cell hm-empty" aria-hidden="true"></span>';
+            const count = day.completed;
+            const level = activityLevel(count, maxCount);
+            const label = count
+              ? `${formatFullDate(day.date)}: ${count} ${pluralize(count, ["задача", "задачи", "задач"])}`
+              : `${formatFullDate(day.date)}: нет выполненных задач`;
+            const todayClass = day.date === today ? " is-today" : "";
+            return `<span class="hm-cell level-${level}${todayClass}" title="${escapeHtml(label)}"></span>`;
+          })
+          .join("")
+      )
+      .join("");
+
+    const activeDays = items.filter((item) => item.completed > 0).length;
+    els.activityHeatmap.setAttribute(
+      "aria-label",
+      `Календарь активности: ${activeDays} ${pluralize(activeDays, ["активный день", "активных дня", "активных дней"])} из ${items.length}`
+    );
+    // На узких экранах показываем самые свежие недели, а не начало периода.
+    if (els.heatmapScroll) {
+      window.requestAnimationFrame(() => {
+        els.heatmapScroll.scrollLeft = els.heatmapScroll.scrollWidth;
+      });
+    }
+  }
+
+  function renderActivity(activity) {
+    const results = Array.isArray(activity.results) ? activity.results : [];
+    const days = Number(activity.days) || results.length;
+    const total = Number(activity.total_completed) || 0;
+    const activeDays = Number(activity.active_days) || 0;
+    const current = Number(activity.current_streak) || 0;
+    const best = Number(activity.best_streak) || 0;
+
+    els.activitySummary.textContent = `${total} ${pluralize(total, ["выполненная задача", "выполненные задачи", "выполненных задач"])} за ${days} ${pluralize(days, ["день", "дня", "дней"])}`;
+    els.activityCurrentStreak.textContent = current;
+    els.activityCurrentStreakUnit.textContent = `${pluralize(current, ["день", "дня", "дней"])} подряд`;
+    els.activityBestStreak.textContent = best;
+    els.activityBestStreakUnit.textContent = `${pluralize(best, ["день", "дня", "дней"])} подряд`;
+    els.activityActiveDays.textContent = activeDays;
+    els.activityTotal.textContent = total;
+
+    if (results.length) {
+      els.activityRange.textContent = `${formatShortRangeDate(results[0].date)} — ${formatShortRangeDate(results[results.length - 1].date)}`;
+    } else {
+      els.activityRange.textContent = "";
+    }
+    renderHeatmap(results);
+  }
+
+  function formatShortRangeDate(value) {
+    const date = parseISODate(value);
+    return new Intl.DateTimeFormat("ru-RU", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    })
+      .format(date)
+      .replace(".", "");
+  }
+
+  /* ---------- Friends & leaderboard ---------- */
+
+  async function loadFriends() {
+    try {
+      const data = await api("/api/friends/");
+      state.friendsData = {
+        friends: Array.isArray(data.friends) ? data.friends : [],
+        incoming: Array.isArray(data.incoming) ? data.incoming : [],
+        outgoing: Array.isArray(data.outgoing) ? data.outgoing : [],
+      };
+      renderFriends();
+    } catch (error) {
+      if (error.status !== 401) {
+        setError(els.friendsError, error.message);
+      }
+    }
+  }
+
+  function renderFriends() {
+    const { friends, incoming, outgoing } = state.friendsData;
+    els.friendsCount.textContent = friends.length;
+
+    if (!friends.length) {
+      els.friendsList.innerHTML =
+        '<p class="friends-empty">Друзей пока нет. Добавьте друга по имени пользователя — и здесь появится ваша команда.</p>';
+    } else {
+      els.friendsList.innerHTML = friends
+        .map((item) => {
+          const user = item.user || {};
+          return `
+            <div class="friend-row">
+              ${avatarHtml(user.username)}
+              <div class="friend-info">
+                <strong>${escapeHtml(user.username)}</strong>
+                <span>${item.accepted_at ? `друзья с ${escapeHtml(formatMemberSince(item.accepted_at))}` : "в друзьях"}</span>
+              </div>
+              <button type="button" class="icon-btn danger" data-friend-remove="${item.id}" data-friend-name="${escapeHtml(user.username)}" aria-label="Удалить ${escapeHtml(user.username)} из друзей" title="Удалить из друзей">
+                ${ICONS.trash}
+              </button>
+            </div>`;
+        })
+        .join("");
+    }
+
+    if (!incoming.length) {
+      els.incomingList.innerHTML = '<p class="friends-empty">Входящих заявок нет.</p>';
+    } else {
+      els.incomingList.innerHTML = incoming
+        .map((item) => {
+          const user = item.user || {};
+          return `
+            <div class="friend-row">
+              ${avatarHtml(user.username)}
+              <div class="friend-info">
+                <strong>${escapeHtml(user.username)}</strong>
+                <span>хочет добавить вас в друзья</span>
+              </div>
+              <div class="friend-row-actions">
+                <button type="button" class="btn btn-primary btn-small" data-friend-accept="${item.id}">Принять</button>
+                <button type="button" class="btn btn-ghost btn-small" data-friend-decline="${item.id}">Отклонить</button>
+              </div>
+            </div>`;
+        })
+        .join("");
+    }
+
+    if (!outgoing.length) {
+      els.outgoingList.innerHTML = '<p class="friends-empty">Отправленных заявок нет.</p>';
+    } else {
+      els.outgoingList.innerHTML = outgoing
+        .map((item) => {
+          const user = item.user || {};
+          return `
+            <div class="friend-row">
+              ${avatarHtml(user.username)}
+              <div class="friend-info">
+                <strong>${escapeHtml(user.username)}</strong>
+                <span>ждём подтверждения</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-small" data-friend-cancel="${item.id}">Отменить</button>
+            </div>`;
+        })
+        .join("");
+    }
+  }
+
+  async function loadLeaderboard() {
+    try {
+      const period = state.leaderboardPeriod;
+      const data = await api(`/api/leaderboard/?period=${encodeURIComponent(period)}`);
+      renderLeaderboard(data);
+    } catch (error) {
+      if (error.status !== 401) {
+        els.leaderboardList.innerHTML = `<div class="ledger-error"><p>${escapeHtml(error.message)}</p></div>`;
+      }
+    }
+  }
+
+  function renderLeaderboard(data) {
+    const results = Array.isArray(data.results) ? data.results : [];
+    const captions = {
+      week: "Кто выполнил больше задач за последние 7 дней",
+      month: "Кто выполнил больше задач за последние 30 дней",
+      all: "Кто выполнил больше задач за всё время",
+    };
+    els.leaderboardCaption.textContent = captions[data.period] || captions.week;
+
+    if (!results.length) {
+      els.leaderboardList.innerHTML =
+        '<p class="friends-empty">Данных пока нет — добавьте первую задачу.</p>';
+      return;
+    }
+
+    els.leaderboardList.innerHTML = results
+      .map((entry) => {
+        const username = entry.username || "";
+        const rank = Number(entry.rank) || 0;
+        const completed = Number(entry.completed) || 0;
+        const rankClass = rank <= 3 ? ` is-top rank-${rank}` : "";
+        return `
+          <div class="lb-row${entry.is_me ? " is-me" : ""}">
+            <span class="lb-rank${rankClass}">${rank}</span>
+            ${avatarHtml(username, "friend-avatar-lg")}
+            <div class="lb-user">
+              <strong>${escapeHtml(username)}</strong>
+              ${entry.is_me ? '<span class="you-tag">вы</span>' : ""}
+            </div>
+            <div class="lb-metrics">
+              <div class="lb-metric">
+                <strong>${completed}</strong>
+                <small>${pluralize(completed, ["задача", "задачи", "задач"])}</small>
+              </div>
+              <div class="lb-metric">
+                <strong>${escapeHtml(formatRate(entry.completion_rate))}</strong>
+                <small>выполнено</small>
+              </div>
+              <div class="lb-metric lb-metric-streak">
+                <strong>${Number(entry.current_streak) || 0}</strong>
+                <small>${pluralize(Number(entry.current_streak) || 0, ["день", "дня", "дней"])} подряд</small>
+              </div>
+            </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  async function loadFriendsPage() {
+    setError(els.friendsError, "");
+    els.leaderboardList.innerHTML = '<div class="ledger-loading"><div class="spinner"></div>Загружаем соревнование…</div>';
+    await Promise.all([loadFriends(), loadLeaderboard()]);
+  }
+
+  async function handleFriendRequestSubmit(event) {
+    event.preventDefault();
+    if (els.friendRequestSubmit.disabled) return;
+    setError(els.friendFormError, "");
+
+    const username = els.friendUsername.value.trim();
+    if (!username) {
+      setError(els.friendFormError, "Введите имя пользователя.");
+      els.friendUsername.focus();
+      return;
+    }
+
+    setButtonLoading(els.friendRequestSubmit, true, "Отправляем…", "Отправить заявку");
+    try {
+      await api("/api/friends/request/", { method: "POST", body: { username } });
+      els.friendUsername.value = "";
+      showToast(`Заявка отправлена пользователю ${username}`);
+      await loadFriends();
+    } catch (error) {
+      setError(els.friendFormError, error.message);
+    } finally {
+      setButtonLoading(els.friendRequestSubmit, false, "", "Отправить заявку");
+    }
+  }
+
+  async function handleFriendsPageClick(event) {
+    const acceptBtn = event.target.closest("[data-friend-accept]");
+    const declineBtn = event.target.closest("[data-friend-decline]");
+    const cancelBtn = event.target.closest("[data-friend-cancel]");
+    const removeBtn = event.target.closest("[data-friend-remove]");
+    const periodBtn = event.target.closest(".js-lb-period[data-period]");
+
+    if (periodBtn) {
+      const period = periodBtn.dataset.period;
+      if (!period || period === state.leaderboardPeriod) return;
+      state.leaderboardPeriod = period;
+      $$(".js-lb-period").forEach((btn) => btn.classList.toggle("is-active", btn === periodBtn));
+      els.leaderboardList.innerHTML = '<div class="ledger-loading"><div class="spinner"></div>Загружаем соревнование…</div>';
+      await loadLeaderboard();
+      return;
+    }
+
+    if (acceptBtn) {
+      acceptBtn.disabled = true;
+      try {
+        await api(`/api/friends/${acceptBtn.dataset.friendAccept}/accept/`, { method: "POST" });
+        showToast("Теперь вы друзья!");
+        await Promise.all([loadFriends(), loadLeaderboard()]);
+      } catch (error) {
+        showToast(error.message, "error");
+        acceptBtn.disabled = false;
+      }
+      return;
+    }
+
+    if (declineBtn) {
+      declineBtn.disabled = true;
+      try {
+        await api(`/api/friends/${declineBtn.dataset.friendDecline}/decline/`, { method: "POST" });
+        showToast("Заявка отклонена");
+        await loadFriends();
+      } catch (error) {
+        showToast(error.message, "error");
+        declineBtn.disabled = false;
+      }
+      return;
+    }
+
+    if (cancelBtn) {
+      cancelBtn.disabled = true;
+      try {
+        await api(`/api/friends/${cancelBtn.dataset.friendCancel}/`, { method: "DELETE" });
+        showToast("Заявка отменена");
+        await loadFriends();
+      } catch (error) {
+        showToast(error.message, "error");
+        cancelBtn.disabled = false;
+      }
+      return;
+    }
+
+    if (removeBtn) {
+      const name = removeBtn.dataset.friendName || "пользователя";
+      if (!window.confirm(`Удалить ${name} из друзей?`)) return;
+      removeBtn.disabled = true;
+      try {
+        await api(`/api/friends/${removeBtn.dataset.friendRemove}/`, { method: "DELETE" });
+        showToast("Пользователь удалён из друзей");
+        await Promise.all([loadFriends(), loadLeaderboard()]);
+      } catch (error) {
+        showToast(error.message, "error");
+        removeBtn.disabled = false;
+      }
+    }
+  }
+
   /* ---------- Navigation ---------- */
 
   function switchPage(page) {
@@ -1016,8 +1439,10 @@
     });
     els.tasksPage.hidden = page !== "tasks";
     els.progressPage.hidden = page !== "progress";
+    els.friendsPage.hidden = page !== "friends";
     if (page === "tasks") loadTasks();
-    else loadStats();
+    else if (page === "progress") loadStats();
+    else loadFriendsPage();
   }
 
   /* ---------- Init ---------- */
@@ -1046,6 +1471,7 @@
     els.userAvatar = $("user-avatar");
     els.tasksPage = $("tasks-page");
     els.progressPage = $("progress-page");
+    els.friendsPage = $("friends-page");
     els.todayLabel = $("today-label");
 
     els.newTaskBtn = $("new-task-btn");
@@ -1077,6 +1503,30 @@
     els.chartTotal = $("chart-total");
     els.dailyBars = $("daily-bars");
     els.chartNote = $("chart-note");
+
+    els.activitySummary = $("activity-summary");
+    els.activityCurrentStreak = $("activity-current-streak");
+    els.activityCurrentStreakUnit = $("activity-current-streak-unit");
+    els.activityBestStreak = $("activity-best-streak");
+    els.activityBestStreakUnit = $("activity-best-streak-unit");
+    els.activityActiveDays = $("activity-active-days");
+    els.activityTotal = $("activity-total");
+    els.activityRange = $("activity-range");
+    els.heatmapMonths = $("heatmap-months");
+    els.activityHeatmap = $("activity-heatmap");
+    els.heatmapScroll = $("heatmap-scroll");
+
+    els.friendsError = $("friends-error");
+    els.friendRequestForm = $("friend-request-form");
+    els.friendUsername = $("friend-username");
+    els.friendRequestSubmit = $("friend-request-submit");
+    els.friendFormError = $("friend-form-error");
+    els.leaderboardCaption = $("leaderboard-caption");
+    els.leaderboardList = $("leaderboard-list");
+    els.friendsCount = $("friends-count");
+    els.friendsList = $("friends-list");
+    els.incomingList = $("incoming-list");
+    els.outgoingList = $("outgoing-list");
 
     els.taskModal = $("task-modal");
     els.taskModalTitle = $("task-modal-title");
@@ -1148,6 +1598,21 @@
         loadStats();
       });
     });
+
+    $$(".js-activity-days").forEach((button) => {
+      button.addEventListener("click", () => {
+        const days = Number(button.dataset.days);
+        if (!days || days === state.activityDays) return;
+        state.activityDays = days;
+        $$(".js-activity-days").forEach((item) =>
+          item.classList.toggle("is-active", item === button)
+        );
+        loadActivity();
+      });
+    });
+
+    els.friendRequestForm.addEventListener("submit", handleFriendRequestSubmit);
+    els.friendsPage.addEventListener("click", handleFriendsPageClick);
 
     [els.taskModal, els.categoriesModal].forEach((overlay) => {
       overlay.addEventListener("click", (event) => {

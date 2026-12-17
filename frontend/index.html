@@ -113,7 +113,11 @@
           </button>
           <button type="button" class="nav-btn js-nav" data-page="progress">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V9m7 10V5m7 14v-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            Прогресс
+            Дашборд
+          </button>
+          <button type="button" class="nav-btn js-nav" data-page="friends">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 19c.6-3 2.7-4.6 5.5-4.6s4.9 1.6 5.5 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="9.5" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 14.6c2.2.1 3.7 1.4 4.2 3.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            Друзья
           </button>
         </nav>
       </div>
@@ -136,7 +140,8 @@
       <div class="brand-mark">Ритм</div>
       <nav class="mobile-nav" aria-label="Разделы">
         <button type="button" class="mobile-nav-btn js-nav is-active" data-page="tasks">Задачи</button>
-        <button type="button" class="mobile-nav-btn js-nav" data-page="progress">Прогресс</button>
+        <button type="button" class="mobile-nav-btn js-nav" data-page="progress">Дашборд</button>
+        <button type="button" class="mobile-nav-btn js-nav" data-page="friends">Друзья</button>
       </nav>
       <button type="button" class="mobile-logout js-logout" aria-label="Выйти">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -223,16 +228,78 @@
         </div>
       </section>
 
-      <!-- Страница прогресса -->
+      <!-- Страница дашборда -->
       <section id="progress-page" class="page" hidden>
         <header class="page-head">
           <div>
-            <p class="page-date">Сводка по вашим задачам</p>
-            <h1>Прогресс</h1>
+            <p class="page-date">Ваша активность и прогресс</p>
+            <h1>Дашборд</h1>
           </div>
         </header>
 
         <div class="progress-error form-error" id="progress-error" role="alert" hidden></div>
+
+        <article class="activity-panel">
+          <header class="chart-head activity-head">
+            <div>
+              <h2>Календарь активности</h2>
+              <p id="activity-summary">Загружаем активность…</p>
+            </div>
+            <div class="days-switch" role="group" aria-label="Период календаря активности">
+              <button type="button" class="days-btn js-activity-days" data-days="91">3 месяца</button>
+              <button type="button" class="days-btn js-activity-days" data-days="182">6 месяцев</button>
+              <button type="button" class="days-btn js-activity-days is-active" data-days="364">Год</button>
+            </div>
+          </header>
+
+          <div class="activity-stats">
+            <div class="activity-stat">
+              <span class="stat-label">Текущая серия</span>
+              <strong class="stat-value" id="activity-current-streak">0</strong>
+              <span class="activity-stat-unit" id="activity-current-streak-unit">дней подряд</span>
+            </div>
+            <div class="activity-stat">
+              <span class="stat-label">Лучшая серия</span>
+              <strong class="stat-value" id="activity-best-streak">0</strong>
+              <span class="activity-stat-unit" id="activity-best-streak-unit">дней подряд</span>
+            </div>
+            <div class="activity-stat">
+              <span class="stat-label">Активных дней</span>
+              <strong class="stat-value" id="activity-active-days">0</strong>
+              <span class="activity-stat-unit">за период</span>
+            </div>
+            <div class="activity-stat">
+              <span class="stat-label">Выполнено задач</span>
+              <strong class="stat-value stat-value-done" id="activity-total">0</strong>
+              <span class="activity-stat-unit">за период</span>
+            </div>
+          </div>
+
+          <div class="heatmap-body">
+            <div class="heatmap-weekdays" aria-hidden="true">
+              <span>Пн</span><span></span><span>Ср</span><span></span><span>Пт</span><span></span><span>Вс</span>
+            </div>
+            <div class="heatmap-scroll" id="heatmap-scroll">
+              <div class="heatmap-inner">
+                <div class="heatmap-months" id="heatmap-months" aria-hidden="true"></div>
+                <div class="heatmap-grid" id="activity-heatmap" role="img" aria-label="Календарь активности"></div>
+              </div>
+            </div>
+          </div>
+
+          <footer class="heatmap-foot">
+            <span class="heatmap-hint" id="activity-range"></span>
+            <div class="heatmap-legend" aria-label="Интенсивность: от меньшего к большему">
+              <span>Меньше</span>
+              <i class="hm-cell level-0"></i>
+              <i class="hm-cell level-1"></i>
+              <i class="hm-cell level-2"></i>
+              <i class="hm-cell level-3"></i>
+              <i class="hm-cell level-4"></i>
+              <span>Больше</span>
+            </div>
+          </footer>
+        </article>
 
         <div class="progress-top">
           <article class="ring-panel">
@@ -288,6 +355,69 @@
           <div class="bars" id="daily-bars"></div>
           <p class="chart-note" id="chart-note" hidden>За этот период выполненных задач пока нет — график оживёт после первых закрытых дел.</p>
         </article>
+      </section>
+
+      <!-- Страница друзей и соревнования -->
+      <section id="friends-page" class="page" hidden>
+        <header class="page-head">
+          <div>
+            <p class="page-date">Соревнование и поддержка</p>
+            <h1>Друзья</h1>
+          </div>
+        </header>
+
+        <div class="progress-error form-error" id="friends-error" role="alert" hidden></div>
+
+        <article class="friends-add-panel">
+          <div class="friends-add-copy">
+            <h2>Добавить друга</h2>
+            <p>Отправьте заявку по имени пользователя и соревнуйтесь, кто выполнит больше задач.</p>
+          </div>
+          <form id="friend-request-form" class="friend-request-form" novalidate>
+            <input id="friend-username" type="text" maxlength="150" placeholder="Имя пользователя" aria-label="Имя пользователя друга" autocomplete="off">
+            <button type="submit" class="btn btn-primary" id="friend-request-submit">Отправить заявку</button>
+          </form>
+          <p class="form-error" id="friend-form-error" role="alert" hidden></p>
+        </article>
+
+        <article class="leaderboard-panel">
+          <header class="chart-head">
+            <div>
+              <h2>Соревнование</h2>
+              <p id="leaderboard-caption">Кто выполнил больше задач за неделю</p>
+            </div>
+            <div class="days-switch" role="group" aria-label="Период соревнования">
+              <button type="button" class="days-btn js-lb-period is-active" data-period="week" data-lb-period="week">7 дней</button>
+              <button type="button" class="days-btn js-lb-period" data-period="month" data-lb-period="month">30 дней</button>
+              <button type="button" class="days-btn js-lb-period" data-period="all" data-lb-period="all">За всё время</button>
+            </div>
+          </header>
+          <div class="leaderboard-list" id="leaderboard-list" aria-live="polite"></div>
+        </article>
+
+        <div class="friends-columns">
+          <article class="friends-panel">
+            <header class="friends-panel-head">
+              <h2>Мои друзья</h2>
+              <span class="friends-count" id="friends-count">0</span>
+            </header>
+            <div class="friends-list" id="friends-list" aria-live="polite"></div>
+          </article>
+
+          <article class="friends-panel">
+            <header class="friends-panel-head">
+              <h2>Заявки</h2>
+            </header>
+            <div class="requests-block">
+              <h3>Входящие</h3>
+              <div class="friends-list" id="incoming-list" aria-live="polite"></div>
+            </div>
+            <div class="requests-block">
+              <h3>Отправленные</h3>
+              <div class="friends-list" id="outgoing-list" aria-live="polite"></div>
+            </div>
+          </article>
+        </div>
       </section>
     </main>
   </div>
