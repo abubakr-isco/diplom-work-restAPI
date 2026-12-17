@@ -105,3 +105,28 @@ class DailyStatsSerializer(serializers.Serializer):
     days = serializers.IntegerField()
     total_completed = serializers.IntegerField()
     results = DailyResultSerializer(many=True)
+
+
+class ActivitySerializer(serializers.Serializer):
+    days = serializers.IntegerField()
+    total_completed = serializers.IntegerField()
+    active_days = serializers.IntegerField()
+    current_streak = serializers.IntegerField()
+    best_streak = serializers.IntegerField()
+    results = DailyResultSerializer(many=True)
+
+
+class LeaderboardEntrySerializer(serializers.Serializer):
+    rank = serializers.IntegerField()
+    username = serializers.CharField()
+    is_me = serializers.BooleanField()
+    completed = serializers.IntegerField()
+    total = serializers.IntegerField()
+    completion_rate = serializers.FloatField()
+    current_streak = serializers.IntegerField()
+    best_streak = serializers.IntegerField()
+
+
+class LeaderboardSerializer(serializers.Serializer):
+    period = serializers.ChoiceField(choices=("week", "month", "all"))
+    results = LeaderboardEntrySerializer(many=True)

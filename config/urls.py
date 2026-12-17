@@ -8,6 +8,7 @@ urlpatterns = [
     path("", RedirectView.as_view(url="/api/docs/", permanent=False)),
     path("admin/", admin.site.urls),
     path("api/auth/", include("users.urls")),
+    path("api/", include("users.social_urls")),
     path("api/", include("tasks.urls")),
     path(
         "api/schema/",

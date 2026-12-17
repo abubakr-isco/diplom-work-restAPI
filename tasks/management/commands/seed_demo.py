@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from tasks.models import Category, Task
+from users.models import Friendship
 
 User = get_user_model()
 
@@ -133,7 +134,7 @@ class Command(BaseCommand):
                 Task.Status.DONE,
                 Task.Priority.MEDIUM,
                 -1,
-                1,
+                3,
             ),
             (
                 "Записаться к врачу",
@@ -142,7 +143,7 @@ class Command(BaseCommand):
                 Task.Status.DONE,
                 Task.Priority.HIGH,
                 -2,
-                2,
+                10,
             ),
             (
                 "Прочитать главу книги",
@@ -151,7 +152,7 @@ class Command(BaseCommand):
                 Task.Status.DONE,
                 Task.Priority.LOW,
                 -5,
-                1,
+                21,
             ),
         ]
 
@@ -214,10 +215,24 @@ class Command(BaseCommand):
                 },
             )
 
+        friendship, _ = Friendship.objects.get_or_create(
+            from_user=demo,
+            to_user=second,
+            defaults={
+                "status": Friendship.Status.ACCEPTED,
+                "accepted_at": timezone.now(),
+            },
+        )
+        if friendship.status != Friendship.Status.ACCEPTED:
+            friendship.status = Friendship.Status.ACCEPTED
+            friendship.accepted_at = timezone.now()
+            friendship.save(update_fields=["status", "accepted_at"])
+
         self.stdout.write(self.style.SUCCESS("Тестовые данные готовы."))
         self.stdout.write(f"Тестовый пользователь: {DEMO_USERNAME} / {DEMO_PASSWORD}")
         self.stdout.write(f"Второй пользователь:   {SECOND_USERNAME} / {SECOND_PASSWORD}")
         self.stdout.write("У пользователя demo 12 задач: 4 todo, 3 in_progress, 5 done, 2 просроченные.")
+        self.stdout.write("demo и second — друзья (для проверки лидерборда).")
 
     def _ensure_user(self, username, email, password):
         user, created = User.objects.get_or_create(
