@@ -420,6 +420,52 @@
         </div>
       </section>
     </main>
+
+    <!-- Голосовой помощник -->
+    <button type="button" class="assistant-fab" id="assistant-fab" aria-label="Открыть голосового помощника" title="Голосовой помощник">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+
+    <section class="assistant-panel" id="assistant-panel" role="dialog" aria-labelledby="assistant-title" hidden>
+      <header class="assistant-head">
+        <div class="assistant-title-wrap">
+          <span class="assistant-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </span>
+          <div>
+            <h2 id="assistant-title">Голосовой помощник</h2>
+            <p class="assistant-status" id="assistant-status">Готов слушать</p>
+          </div>
+        </div>
+        <div class="assistant-head-actions">
+          <button type="button" class="icon-btn assistant-sound" id="assistant-sound" aria-pressed="true" aria-label="Озвучивать ответы" title="Озвучивать ответы">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12L7.5 14.5H4Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="assistant-close" aria-label="Закрыть помощника" title="Закрыть">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="assistant-messages" id="assistant-messages" aria-live="polite"></div>
+
+      <div class="assistant-suggestions" id="assistant-suggestions" aria-label="Примеры команд">
+        <button type="button" class="assistant-chip" data-assistant-command="мой прогресс">Мой прогресс</button>
+        <button type="button" class="assistant-chip" data-assistant-command="новая задача купить продукты на завтра">Новая задача</button>
+        <button type="button" class="assistant-chip" data-assistant-command="что просрочено">Что просрочено</button>
+        <button type="button" class="assistant-chip" data-assistant-command="открой дашборд">Открой дашборд</button>
+      </div>
+
+      <p class="assistant-unsupported" id="assistant-unsupported" hidden>Распознавание речи недоступно в этом браузере. Пишите команды текстом — всё остальное работает.</p>
+
+      <form class="assistant-input-row" id="assistant-form" novalidate>
+        <button type="button" class="assistant-mic" id="assistant-mic" aria-label="Начать голосовой ввод" title="Сказать команду">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <input id="assistant-input" type="text" maxlength="300" placeholder="Скажите или напишите команду…" autocomplete="off" aria-label="Команда помощнику">
+        <button type="submit" class="btn btn-primary btn-small" id="assistant-send">Отправить</button>
+      </form>
+    </section>
   </div>
 
   <!-- Модальное окно задачи -->

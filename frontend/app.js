@@ -32,6 +32,22 @@
     detail: "",
   };
 
+  const ASSISTANT_VOICE = "svetlana";
+
+  const ASSISTANT_GREETING =
+    "Привет! Я голосовой помощник Ритма. Скажите или напишите, что нужно сделать. Например: «новая задача купить продукты на завтра».";
+
+  const ASSISTANT_HELP = [
+    "Что я умею:",
+    "• «новая задача купить продукты на завтра» — создать задачу;",
+    "• «отметь задачу отчёт выполненной» — закрыть задачу;",
+    "• «мой прогресс» — рассказать статистику;",
+    "• «что на сегодня» и «что просрочено» — показать задачи;",
+    "• «открой дашборд», «открой друзей» — перейти в раздел;",
+    "• «добавь в друзья second» — отправить заявку;",
+    "• «кто лидирует» — таблица лидеров среди друзей.",
+  ].join("\n");
+
   const ICONS = {
     check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     calendar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -61,6 +77,20 @@
     activityDays: 364,
     leaderboardPeriod: "week",
     friendsData: { friends: [], incoming: [], outgoing: [] },
+    assistant: {
+      open: false,
+      listening: false,
+      busy: false,
+      supported: false,
+      voiceEnabled: true,
+      recognition: null,
+      greeted: false,
+      messages: [],
+      speechId: 0,
+      audio: null,
+      audioUrl: "",
+      ttsRetryAt: 0,
+    },
     searchTimer: null,
   };
 
@@ -318,6 +348,7 @@
     if (!state.token) return;
     setToken("");
     state.user = null;
+    resetAssistantSession();
     closeAllModals();
     resetAuthForms();
     showAuth("login", "Сессия истекла. Войдите снова.");
@@ -413,6 +444,7 @@
       state.categories = [];
       state.tasks = null;
       state.page = 1;
+      resetAssistantSession();
       closeAllModals();
       resetAuthForms();
       showAuth("login");
@@ -1427,6 +1459,671 @@
     }
   }
 
+  /* ---------- Voice assistant ---------- */
+
+  function setAssistantStatus(text) {
+    if (els.assistantStatus) els.assistantStatus.textContent = text;
+  }
+
+  function renderAssistantMessages() {
+    if (!els.assistantMessages) return;
+    els.assistantMessages.innerHTML = state.assistant.messages
+      .map(
+        (message) =>
+          `<div class="assistant-msg ${message.role === "user" ? "is-user" : "is-assistant"}">${escapeHtml(message.text)}</div>`
+      )
+      .join("");
+    els.assistantMessages.scrollTop = els.assistantMessages.scrollHeight;
+  }
+
+  function assistantAddMessage(role, text) {
+    state.assistant.messages.push({ role, text });
+    if (state.assistant.messages.length > 60) {
+      state.assistant.messages.splice(0, 20);
+    }
+    renderAssistantMessages();
+  }
+
+  function openAssistant() {
+    if (!state.assistant.greeted) {
+      state.assistant.greeted = true;
+      assistantAddMessage("assistant", ASSISTANT_GREETING);
+    }
+    els.assistantPanel.hidden = false;
+    els.assistantFab.classList.add("is-open");
+    state.assistant.open = true;
+    setAssistantStatus("Готов слушать");
+    if (window.innerWidth > 600) {
+      window.setTimeout(() => els.assistantInput.focus(), 40);
+    }
+  }
+
+  function closeAssistant() {
+    stopAssistantListening();
+    cancelAssistantSpeech();
+    els.assistantPanel.hidden = true;
+    els.assistantFab.classList.remove("is-open");
+    state.assistant.open = false;
+  }
+
+  function toggleAssistant() {
+    if (state.assistant.open) closeAssistant();
+    else openAssistant();
+  }
+
+  function updateAssistantListeningUI() {
+    const listening = state.assistant.listening;
+    els.assistantFab.classList.toggle("is-listening", listening);
+    els.assistantMic.classList.toggle("is-listening", listening);
+    els.assistantMic.setAttribute(
+      "aria-label",
+      listening ? "Остановить голосовой ввод" : "Начать голосовой ввод"
+    );
+    els.assistantMic.title = listening ? "Остановить запись" : "Сказать команду";
+    if (!listening && els.assistantStatus.textContent.startsWith("Слушаю")) {
+      setAssistantStatus("Готов слушать");
+    }
+  }
+
+  function stopAssistantListening() {
+    const recognition = state.assistant.recognition;
+    if (recognition && state.assistant.listening) {
+      try {
+        recognition.stop();
+      } catch (error) {
+        // распознавание уже остановлено
+      }
+    }
+    state.assistant.listening = false;
+    updateAssistantListeningUI();
+  }
+
+  function startAssistantListening() {
+    const recognition = state.assistant.recognition;
+    if (!recognition) {
+      setAssistantStatus("Голосовой ввод недоступен — напишите команду текстом.");
+      return;
+    }
+    if (state.assistant.listening) {
+      stopAssistantListening();
+      return;
+    }
+    cancelAssistantSpeech();
+    try {
+      recognition.start();
+      state.assistant.listening = true;
+      setAssistantStatus("Слушаю…");
+      updateAssistantListeningUI();
+    } catch (error) {
+      setAssistantStatus("Микрофон уже слушает или недоступен.");
+    }
+  }
+
+  function normalizeSpeechText(text) {
+    return String(text || "")
+      .replace(/[•«»]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function cancelAssistantSpeech() {
+    state.assistant.speechId += 1;
+    const audio = state.assistant.audio;
+    if (audio) {
+      try {
+        audio.pause();
+      } catch (error) {
+        // плеер уже остановлен
+      }
+      audio.src = "";
+      state.assistant.audio = null;
+    }
+    if (state.assistant.audioUrl) {
+      URL.revokeObjectURL(state.assistant.audioUrl);
+      state.assistant.audioUrl = "";
+    }
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }
+
+  function pickRussianVoice() {
+    if (!("speechSynthesis" in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const russian = voices.filter((voice) => /^ru([-_]|$)/i.test(voice.lang || ""));
+    if (!russian.length) return null;
+    const score = (voice) => {
+      const name = `${voice.name} ${voice.voiceURI || ""}`.toLowerCase();
+      let value = /^ru[-_]RU/i.test(voice.lang) ? 10 : 4;
+      if (/google русск|google russian/.test(name)) value += 40;
+      if (/yandex|sber|salute/.test(name)) value += 40;
+      if (/neural|natural/.test(name)) value += 25;
+      if (/premium|enhanced/.test(name)) value += 20;
+      if (/dariya|svetlana|alena|elvira|irina/.test(name)) value += 18;
+      if (/katya|milena|yuri|dmitr|pavel/.test(name)) value += 8;
+      if (/compact|espeak|robot|festival/.test(name)) value -= 25;
+      return value;
+    };
+    return russian.slice().sort((a, b) => score(b) - score(a))[0];
+  }
+
+  function splitSpeechText(text) {
+    const sentences = text.match(/[^.!?…]+[.!?…]*/g) || [text];
+    const chunks = [];
+    let current = "";
+    const pushWords = (sentence) => {
+      let part = "";
+      for (const word of sentence.split(/\s+/)) {
+        if (part && (part + " " + word).length > 180) {
+          chunks.push(part);
+          part = word;
+        } else {
+          part = part ? `${part} ${word}` : word;
+        }
+      }
+      return part;
+    };
+    for (const raw of sentences) {
+      const sentence = raw.trim();
+      if (!sentence) continue;
+      const combined = current ? `${current} ${sentence}` : sentence;
+      if (combined.length <= 180) {
+        current = combined;
+        continue;
+      }
+      if (current) chunks.push(current);
+      current = sentence.length <= 180 ? sentence : pushWords(sentence);
+    }
+    if (current) chunks.push(current);
+    return chunks.filter(Boolean);
+  }
+
+  function speakAssistantBrowser(text, speechId) {
+    if (!("speechSynthesis" in window)) return;
+    const chunks = splitSpeechText(text);
+    if (!chunks.length) return;
+    const voice = pickRussianVoice();
+    chunks.forEach((chunk, index) => {
+      const utterance = new SpeechSynthesisUtterance(chunk);
+      utterance.lang = "ru-RU";
+      utterance.rate = 1.02;
+      utterance.pitch = 1;
+      if (voice) utterance.voice = voice;
+      if (index === chunks.length - 1) {
+        const finish = () => {
+          if (speechId === state.assistant.speechId && !state.assistant.listening) {
+            setAssistantStatus("Готов слушать");
+          }
+        };
+        utterance.onend = finish;
+        utterance.onerror = finish;
+      }
+      window.speechSynthesis.speak(utterance);
+    });
+  }
+
+  async function fetchAssistantSpeech(text) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 25000);
+    try {
+      const response = await fetch(`${API_BASE}/api/assistant/speech/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Token ${state.token}`,
+        },
+        body: JSON.stringify({ text, voice: ASSISTANT_VOICE }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const error = new Error(`speech ${response.status}`);
+        error.status = response.status;
+        throw error;
+      }
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("empty speech");
+      return blob;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  function speakAssistant(text) {
+    const clean = normalizeSpeechText(text);
+    if (!clean || !state.assistant.voiceEnabled) {
+      if (!state.assistant.listening) setAssistantStatus("Готов слушать");
+      return;
+    }
+    cancelAssistantSpeech();
+    const speechId = state.assistant.speechId;
+
+    const fallbackToBrowser = () => {
+      if (speechId !== state.assistant.speechId || !state.assistant.voiceEnabled) return;
+      setAssistantStatus("Говорю…");
+      speakAssistantBrowser(clean, speechId);
+    };
+
+    if (Date.now() < state.assistant.ttsRetryAt) {
+      fallbackToBrowser();
+      return;
+    }
+
+    setAssistantStatus("Готовлю голос…");
+    fetchAssistantSpeech(clean)
+      .then((blob) => {
+        if (speechId !== state.assistant.speechId || !state.assistant.voiceEnabled) return;
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        state.assistant.audio = audio;
+        state.assistant.audioUrl = url;
+        const finish = () => {
+          if (state.assistant.audio !== audio) return;
+          state.assistant.audio = null;
+          if (state.assistant.audioUrl === url) {
+            URL.revokeObjectURL(url);
+            state.assistant.audioUrl = "";
+          }
+          if (speechId === state.assistant.speechId && !state.assistant.listening) {
+            setAssistantStatus("Готов слушать");
+          }
+        };
+        audio.onended = finish;
+        audio.onerror = () => {
+          finish();
+          fallbackToBrowser();
+        };
+        setAssistantStatus("Говорю…");
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(() => {
+            finish();
+            fallbackToBrowser();
+          });
+        }
+      })
+      .catch((error) => {
+        if (speechId !== state.assistant.speechId || !state.assistant.voiceEnabled) return;
+        if (error && (error.status === 503 || error.name === "AbortError" || !error.status)) {
+          state.assistant.ttsRetryAt = Date.now() + 60000;
+        }
+        fallbackToBrowser();
+      });
+  }
+
+  function toggleAssistantSound() {
+    state.assistant.voiceEnabled = !state.assistant.voiceEnabled;
+    try {
+      localStorage.setItem("ritm_voice", state.assistant.voiceEnabled ? "on" : "off");
+    } catch (error) {
+      // localStorage может быть недоступен в приватном режиме
+    }
+    els.assistantSound.classList.toggle("is-off", !state.assistant.voiceEnabled);
+    els.assistantSound.setAttribute("aria-pressed", String(state.assistant.voiceEnabled));
+    els.assistantSound.title = state.assistant.voiceEnabled
+      ? "Выключить озвучку"
+      : "Включить озвучку";
+    if (!state.assistant.voiceEnabled) cancelAssistantSpeech();
+    setAssistantStatus(state.assistant.voiceEnabled ? "Озвучка включена" : "Озвучка выключена");
+    window.setTimeout(() => {
+      if (!state.assistant.listening) setAssistantStatus("Готов слушать");
+    }, 1800);
+  }
+
+  function initAssistant() {
+    if ("speechSynthesis" in window) window.speechSynthesis.getVoices();
+    try {
+      state.assistant.voiceEnabled = localStorage.getItem("ritm_voice") !== "off";
+    } catch (error) {
+      state.assistant.voiceEnabled = true;
+    }
+    els.assistantSound.classList.toggle("is-off", !state.assistant.voiceEnabled);
+    els.assistantSound.setAttribute("aria-pressed", String(state.assistant.voiceEnabled));
+    els.assistantSound.title = state.assistant.voiceEnabled
+      ? "Выключить озвучку"
+      : "Включить озвучку";
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      state.assistant.supported = false;
+      els.assistantUnsupported.hidden = false;
+      els.assistantMic.disabled = true;
+      els.assistantMic.title = "Браузер не поддерживает распознавание речи";
+      return;
+    }
+
+    state.assistant.supported = true;
+    const recognition = new SpeechRecognition();
+    recognition.lang = "ru-RU";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      state.assistant.listening = true;
+      setAssistantStatus("Слушаю…");
+      updateAssistantListeningUI();
+    };
+
+    recognition.onresult = (event) => {
+      let finalText = "";
+      let interimText = "";
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        const transcript = result[0] ? result[0].transcript : "";
+        if (result.isFinal) finalText += transcript;
+        else interimText += transcript;
+      }
+      if (interimText.trim()) {
+        setAssistantStatus(`Слушаю: ${interimText.trim()}`);
+      }
+      if (finalText.trim()) {
+        setAssistantStatus("Готов слушать");
+        sendAssistantCommand(finalText.trim());
+      }
+    };
+
+    recognition.onerror = (event) => {
+      const messages = {
+        "not-allowed": "Нет доступа к микрофону. Разрешите его в настройках браузера.",
+        "service-not-allowed": "Браузер запретил распознавание речи.",
+        "audio-capture": "Микрофон не найден.",
+        network: "Для распознавания речи нужен интернет.",
+        "no-speech": "Не расслышал. Попробуйте ещё раз.",
+      };
+      if (event.error !== "aborted") {
+        setAssistantStatus(messages[event.error] || "Не удалось распознать речь.");
+      }
+    };
+
+    recognition.onend = () => {
+      state.assistant.listening = false;
+      updateAssistantListeningUI();
+    };
+
+    state.assistant.recognition = recognition;
+  }
+
+  function resetAssistantSession() {
+    stopAssistantListening();
+    cancelAssistantSpeech();
+    state.assistant.messages = [];
+    state.assistant.greeted = false;
+    state.assistant.busy = false;
+    if (els.assistantPanel) {
+      els.assistantPanel.hidden = true;
+      els.assistantFab.classList.remove("is-open");
+    }
+    state.assistant.open = false;
+    renderAssistantMessages();
+  }
+
+  function parseVoiceTask(rawTitle) {
+    let title = rawTitle.trim();
+    let lower = title.toLowerCase().replace(/ё/g, "е");
+    let deadline = null;
+    let priority = 2;
+    let categoryId = null;
+
+    const deadlineOptions = [
+      { pattern: /(?<![а-яёa-z])на\s+послезавтра(?![а-яёa-z])/i, offset: 2 },
+      { pattern: /(?<![а-яёa-z])на\s+завтра(?![а-яёa-z])/i, offset: 1 },
+      { pattern: /(?<![а-яёa-z])на\s+сегодня(?![а-яёa-z])/i, offset: 0 },
+    ];
+    for (const option of deadlineOptions) {
+      if (option.pattern.test(lower)) {
+        const date = new Date();
+        date.setDate(date.getDate() + option.offset);
+        deadline = localISODate(date);
+        title = title.replace(option.pattern, "").trim();
+        lower = title.toLowerCase().replace(/ё/g, "е");
+        break;
+      }
+    }
+
+    const highPriority = /(?<![а-яёa-z])(?:срочн[а-яё]*|важн[а-яё]*|высок[а-яё]*\s+приоритет[а-яё]*)(?![а-яёa-z])/i;
+    const lowPriority = /(?<![а-яёa-z])низк[а-яё]*\s+приоритет[а-яё]*(?![а-яёa-z])/i;
+    if (highPriority.test(lower)) {
+      priority = 3;
+      title = title.replace(highPriority, "").trim();
+      lower = title.toLowerCase().replace(/ё/g, "е");
+    } else if (lowPriority.test(lower)) {
+      priority = 1;
+      title = title.replace(lowPriority, "").trim();
+    }
+
+    const categoryMatch = title.match(/(?<![а-яёa-z])в\s+категор(?:ии|ию|ия)\s+(.+)$/i);
+    if (categoryMatch) {
+      const categoryName = categoryMatch[1].trim().toLowerCase().replace(/ё/g, "е");
+      const category = state.categories.find((item) => {
+        const name = item.name.toLowerCase().replace(/ё/g, "е");
+        return name === categoryName || categoryName.includes(name);
+      });
+      if (category) {
+        categoryId = category.id;
+        title = title.slice(0, categoryMatch.index).trim();
+      }
+    }
+
+    title = title
+      .replace(/\s{2,}/g, " ")
+      .replace(/^[\s,;:\-]+|[\s,;:\-]+$/g, "")
+      .trim();
+
+    return { title, deadline, priority, categoryId };
+  }
+
+  async function processAssistantCommand(rawText) {
+    const text = String(rawText || "").replace(/[.!?]+$/g, "").trim();
+    const lower = text.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+    if (!lower) return "Скажите команду, например: «новая задача купить продукты».";
+
+    if (/^(привет|здравствуй|добрый день|добрый вечер)/.test(lower)) {
+      return "Привет! Скажите «помощь», чтобы увидеть все команды.";
+    }
+    if (/(спасибо|благодарю)/.test(lower)) {
+      return "Всегда пожалуйста!";
+    }
+    if (/(помощь|команды|что ты умеешь|как пользоваться)/.test(lower)) {
+      return ASSISTANT_HELP;
+    }
+
+    if (/(открой|покажи|перейди|переключись|открыть)/.test(lower)) {
+      if (/друз/.test(lower)) {
+        switchPage("friends");
+        return "Открыл раздел «Друзья».";
+      }
+      if (/(дашборд|прогресс|статистик|активност)/.test(lower)) {
+        switchPage("progress");
+        return "Открыл дашборд с прогрессом и активностью.";
+      }
+      if (/задач/.test(lower)) {
+        switchPage("tasks");
+        return "Открыл список задач.";
+      }
+    }
+
+    if (/(лидерборд|рейтинг|соревнован|кто больше|кто лидер|лидир)/.test(lower)) {
+      const data = await api(`/api/leaderboard/?period=${encodeURIComponent(state.leaderboardPeriod)}`);
+      const results = Array.isArray(data.results) ? data.results : [];
+      if (!results.length) return "В соревновании пока нет участников.";
+      const top = results
+        .slice(0, 3)
+        .map(
+          (item) =>
+            `${item.rank}. ${item.username} — ${item.completed} ${pluralize(item.completed, ["задача", "задачи", "задач"])}`
+        )
+        .join(", ");
+      return `Таблица лидеров: ${top}.`;
+    }
+
+    if (/друз/.test(lower) && /(добав|приглас|отправ|заявк)/.test(lower)) {
+      let username = "";
+      const patterns = [
+        /(?:добавь|добавить|пригласи|пригласить|отправь|отправить)\s+(?:в\s+)?(?:друзья|друга|друзей)\s+(.+)$/i,
+        /(?:отправь|отправить)\s+заявку\s+(?:в\s+друзья\s+)?(.+)$/i,
+        /(.+?)\s+в\s+друзья$/i,
+      ];
+      for (const pattern of patterns) {
+        const match = text.match(pattern);
+        if (match) {
+          username = match[1].replace(/[.!?]+$/g, "").trim();
+          break;
+        }
+      }
+      if (!username) {
+        return "Назовите имя пользователя: «добавь в друзья second».";
+      }
+      try {
+        await api("/api/friends/request/", { method: "POST", body: { username } });
+        await loadFriends();
+        return `Отправил заявку в друзья пользователю ${username}.`;
+      } catch (error) {
+        return `Не получилось отправить заявку: ${error.message}`;
+      }
+    }
+
+    if (/^(отметь|заверши|выполни|закрой)(?![а-яёa-z])/.test(lower)) {
+      let title = text.replace(/^(отметь|заверши|выполни|закрой)\s+(?:задачу\s+)?/i, "");
+      title = title
+        .replace(/\s+(?:как\s+)?(?:выполнен[а-яё]*|готов[а-яё]*|сделанн[а-яё]*)$/i, "")
+        .trim();
+      if (!title) return "Назовите задачу, которую нужно отметить выполненной.";
+
+      const searchData = await api(
+        `/api/tasks/?search=${encodeURIComponent(title)}&ordering=-created_at`
+      );
+      let tasks = Array.isArray(searchData.results) ? searchData.results : [];
+      let task = tasks.find((item) => item.title.toLowerCase().includes(title.toLowerCase()));
+      if (!task) {
+        const allData = await api("/api/tasks/?ordering=-created_at");
+        tasks = Array.isArray(allData.results) ? allData.results : [];
+        task = tasks.find((item) => item.title.toLowerCase().includes(title.toLowerCase()));
+      }
+      if (!task) return `Не нашёл задачу «${title}». Попробуйте назвать её точнее.`;
+      if (task.status === "done") return `Задача «${task.title}» уже выполнена.`;
+
+      await api(`/api/tasks/${task.id}/`, { method: "PATCH", body: { status: "done" } });
+      if (state.currentPage === "tasks") await loadTasks({ silent: true });
+      if (state.currentPage === "progress") await loadStats();
+      return `Отметил задачу «${task.title}» выполненной.`;
+    }
+
+    if (/(мой\s+)?прогресс|статистик|сколько\s+(у меня\s+)?задач|как\s+(мои\s+)?дела/.test(lower)) {
+      const [summary, activity] = await Promise.all([
+        api("/api/stats/summary/"),
+        api("/api/stats/activity/?days=364"),
+      ]);
+      if (!Number(summary.total)) {
+        return "У вас пока нет задач. Скажите: «новая задача купить продукты».";
+      }
+      const streak = Number(activity.current_streak) || 0;
+      const streakText = streak
+        ? ` Текущая серия — ${streak} ${pluralize(streak, ["день", "дня", "дней"])} подряд.`
+        : "";
+      return `Всего задач: ${summary.total}. Выполнено: ${summary.done}, в работе: ${summary.in_progress}, к выполнению: ${summary.todo}. Просрочено: ${summary.overdue}. Процент выполнения: ${formatRate(summary.completion_rate)}.${streakText}`;
+    }
+
+    if (/просроч/.test(lower)) {
+      const data = await api("/api/tasks/?overdue=true&ordering=deadline");
+      const tasks = Array.isArray(data.results) ? data.results : [];
+      if (!tasks.length) return "Просроченных задач нет.";
+      const titles = tasks.slice(0, 5).map((item) => item.title).join("; ");
+      const more = tasks.length > 5 ? " и другие" : "";
+      return `Просрочено ${data.count} ${pluralize(data.count, ["задача", "задачи", "задач"])}: ${titles}${more}.`;
+    }
+
+    if (/(что|какие|покажи|список).*сегодня|задачи\s+на\s+сегодня|план\s+на\s+сегодня/.test(lower)) {
+      const today = localISODate();
+      const data = await api("/api/tasks/?status=todo&ordering=deadline");
+      const tasks = (Array.isArray(data.results) ? data.results : []).filter(
+        (item) => item.deadline === today || item.is_overdue
+      );
+      if (!tasks.length) {
+        const total = Number(data.count) || 0;
+        return total
+          ? `На сегодня задач с дедлайном нет. Всего к выполнению: ${total}.`
+          : "На сегодня невыполненных задач нет. Отличная работа!";
+      }
+      return `На сегодня: ${tasks.slice(0, 5).map((item) => item.title).join("; ")}.`;
+    }
+
+    const createPatterns = [
+      /^(?:добавь|создай|запиши|поставь)\s+(?:новую\s+)?(?:задачу|задача|дело)\s+(.+)$/i,
+      /^новая\s+задача\s+(.+)$/i,
+      /^задача\s+(.+)$/i,
+      /^(?:добавь|создай|запиши)\s+(.+)$/i,
+    ];
+    let rawTitle = "";
+    for (const pattern of createPatterns) {
+      const match = text.match(pattern);
+      if (match) {
+        rawTitle = match[1].trim();
+        break;
+      }
+    }
+    if (rawTitle) {
+      const parsed = parseVoiceTask(rawTitle);
+      if (!parsed.title) {
+        return "Не понял название задачи. Скажите: «новая задача купить продукты».";
+      }
+      const created = await api("/api/tasks/", {
+        method: "POST",
+        body: {
+          title: parsed.title,
+          description: "",
+          category: parsed.categoryId,
+          status: "todo",
+          priority: parsed.priority,
+          deadline: parsed.deadline,
+        },
+      });
+      if (state.currentPage === "tasks") await loadTasks({ silent: true });
+      if (state.currentPage === "progress") await loadStats();
+      let reply = `Создал задачу «${created.title}»`;
+      if (parsed.priority === 3) reply += " с высоким приоритетом";
+      if (parsed.deadline) reply += ` на ${formatShortDate(parsed.deadline)}`;
+      return `${reply}.`;
+    }
+
+    return "Не понял команду. Скажите «помощь», чтобы увидеть примеры.";
+  }
+
+  async function sendAssistantCommand(text) {
+    const command = String(text || "").trim();
+    if (!command || state.assistant.busy) return;
+    state.assistant.busy = true;
+    els.assistantSend.disabled = true;
+    cancelAssistantSpeech();
+    assistantAddMessage("user", command);
+    setAssistantStatus("Думаю…");
+    try {
+      const reply = await processAssistantCommand(command);
+      assistantAddMessage("assistant", reply);
+      speakAssistant(reply);
+    } catch (error) {
+      if (error.status === 401) {
+        closeAssistant();
+        return;
+      }
+      const message = `Не получилось выполнить команду: ${error.message}`;
+      assistantAddMessage("assistant", message);
+      if (state.assistant.voiceEnabled) {
+        speakAssistant("Не получилось выполнить команду.");
+      } else {
+        setAssistantStatus("Ошибка");
+      }
+    } finally {
+      state.assistant.busy = false;
+      els.assistantSend.disabled = false;
+    }
+  }
+
+  function handleAssistantSubmit(event) {
+    event.preventDefault();
+    const text = els.assistantInput.value.trim();
+    if (!text) return;
+    els.assistantInput.value = "";
+    sendAssistantCommand(text);
+  }
+
   /* ---------- Navigation ---------- */
 
   function switchPage(page) {
@@ -1528,6 +2225,19 @@
     els.incomingList = $("incoming-list");
     els.outgoingList = $("outgoing-list");
 
+    els.assistantFab = $("assistant-fab");
+    els.assistantPanel = $("assistant-panel");
+    els.assistantClose = $("assistant-close");
+    els.assistantSound = $("assistant-sound");
+    els.assistantMessages = $("assistant-messages");
+    els.assistantSuggestions = $("assistant-suggestions");
+    els.assistantUnsupported = $("assistant-unsupported");
+    els.assistantStatus = $("assistant-status");
+    els.assistantForm = $("assistant-form");
+    els.assistantInput = $("assistant-input");
+    els.assistantSend = $("assistant-send");
+    els.assistantMic = $("assistant-mic");
+
     els.taskModal = $("task-modal");
     els.taskModalTitle = $("task-modal-title");
     els.taskForm = $("task-form");
@@ -1614,6 +2324,18 @@
     els.friendRequestForm.addEventListener("submit", handleFriendRequestSubmit);
     els.friendsPage.addEventListener("click", handleFriendsPageClick);
 
+    els.assistantFab.addEventListener("click", toggleAssistant);
+    els.assistantClose.addEventListener("click", closeAssistant);
+    els.assistantSound.addEventListener("click", toggleAssistantSound);
+    els.assistantMic.addEventListener("click", startAssistantListening);
+    els.assistantForm.addEventListener("submit", handleAssistantSubmit);
+    els.assistantSuggestions.addEventListener("click", (event) => {
+      const chip = event.target.closest("[data-assistant-command]");
+      if (!chip) return;
+      els.assistantInput.value = "";
+      sendAssistantCommand(chip.dataset.assistantCommand);
+    });
+
     [els.taskModal, els.categoriesModal].forEach((overlay) => {
       overlay.addEventListener("click", (event) => {
         if (event.target === overlay || event.target.closest("[data-close-modal]")) {
@@ -1626,6 +2348,7 @@
       if (event.key !== "Escape") return;
       if (!els.taskModal.hidden) closeModal(els.taskModal);
       else if (!els.categoriesModal.hidden) closeModal(els.categoriesModal);
+      else if (!els.assistantPanel.hidden) closeAssistant();
     });
   }
 
@@ -1647,6 +2370,7 @@
   function init() {
     cacheElements();
     bindEvents();
+    initAssistant();
     boot();
   }
 

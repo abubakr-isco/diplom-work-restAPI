@@ -10,6 +10,7 @@ urlpatterns = [
     path("api/auth/", include("users.urls")),
     path("api/", include("users.social_urls")),
     path("api/", include("tasks.urls")),
+    path("api/assistant/", include("assistant.urls")),
     path(
         "api/schema/",
         SpectacularAPIView.as_view(permission_classes=[AllowAny], authentication_classes=[]),

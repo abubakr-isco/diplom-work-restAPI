@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "users",
     "tasks",
+    "assistant",
 ]
 
 MIDDLEWARE = [
@@ -132,6 +133,7 @@ SPECTACULAR_SETTINGS = {
         {"name": "Задачи", "description": "Задачи, фильтры, поиск и сортировка"},
         {"name": "Статистика", "description": "Прогресс по задачам и активность по дням"},
         {"name": "Друзья", "description": "Заявки в друзья и таблица лидеров"},
+        {"name": "Голосовой помощник", "description": "Озвучка ответов помощника"},
     ],
 }
 
