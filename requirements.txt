@@ -9,5 +9,6 @@ edge-tts==7.4.2
 # Configuration and deployment
 python-dotenv==1.2.4
 dj-database-url==3.1.2
+psycopg[binary]==3.3.11
 whitenoise==6.12.0
 gunicorn==27.0.1
