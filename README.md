@@ -2,6 +2,14 @@
 
 Дипломный проект: бэкенд трекера задач на Django REST Framework и адаптивный фронтенд на HTML, CSS и JavaScript. Пользователь регистрируется, раскладывает задачи по категориям, ставит приоритет и дедлайн, ищет и фильтрует задачи, отмечает выполненные и видит свой прогресс в цифрах.
 
+## Ссылки
+
+- Swagger: <https://diplom-work-restapi.onrender.com/api/docs/>
+- Фронтенд: <https://diplom-task-tracker.onrender.com/>
+- Админка: <https://diplom-work-restapi.onrender.com/admin/>
+
+Бесплатный Render засыпает после 15 минут без запросов, поэтому первый ответ может занять около минуты.
+
 ## Возможности
 
 - Регистрация, вход по токену, выход, профиль пользователя.
@@ -445,11 +453,7 @@ Content-Type: application/json
 ### Запуск локально
 
 1. Запустите бэкенд на `http://127.0.0.1:8000`.
-2. В `frontend/config.js` должно быть:
-
-```js
-window.TASK_API_URL = "http://127.0.0.1:8000";
-```
+2. Менять `frontend/config.js` не нужно: на `localhost` и `127.0.0.1` фронтенд сам обращается к `http://127.0.0.1:8000`.
 
 3. Запустите статический сервер из папки `frontend`:
 
@@ -468,20 +472,16 @@ python -m http.server 5500
 
 - **Vercel**: импортируйте репозиторий, Root Directory — `frontend`, Framework Preset — Other, Build Command оставьте пустым, Output Directory — `.`.
 - **Netlify**: Base directory — `frontend`, Build command — пусто, Publish directory — `frontend` (или `.` при base directory).
-- **Render**: New → Static Site, Root Directory — `frontend`, Build Command — пусто, Publish Directory — `.`.
+- **Render** (используется в проекте): New → Static Site, Root Directory и Build Command — пусто, Publish Directory — `frontend`.
 
 После деплоя:
 
-1. В `frontend/config.js` укажите адрес задеплоенного API:
-
-```js
-window.TASK_API_URL = "https://<ваш-сервис>.onrender.com";
-```
+1. В `frontend/config.js` проверьте адрес задеплоенного API. Сейчас там `https://diplom-work-restapi.onrender.com`.
 
 2. На Render в переменной `CORS_ALLOWED_ORIGINS` бэкенда добавьте адрес фронтенда (только схему и домен, без пути и слеша в конце):
 
 ```env
-CORS_ALLOWED_ORIGINS=https://<ваш-фронтенд>.vercel.app
+CORS_ALLOWED_ORIGINS=https://diplom-task-tracker.onrender.com
 ```
 
 3. Перезапустите/передеплойте бэкенд, чтобы новые настройки CORS применились.
@@ -519,7 +519,7 @@ CORS_ALLOWED_ORIGINS=https://<ваш-фронтенд>.vercel.app
 
 ## Что отправить преподавателю
 
-1. Ссылку на репозиторий GitHub (в истории — отдельные коммиты по шагам проекта).
-2. Ссылку на Swagger на Render: `https://<ваш-сервис>.onrender.com/api/docs/`.
+1. Ссылку на репозиторий GitHub: <https://github.com/abubakr-isco/diplom-work-restAPI> (в истории — отдельные коммиты по шагам проекта).
+2. Ссылку на Swagger на Render: <https://diplom-work-restapi.onrender.com/api/docs/>.
 3. Логин и пароль тестового пользователя: **`demo` / `DemoPass!2026`** (12 задач с разными статусами; на сервере создаётся автоматически в `build.sh`). Второй аккаунт **`second` / `SecondPass!2026`** уже дружит с `demo` — удобно показать таблицу лидеров и заявки в друзья.
-4. Ссылку на фронтенд (если задеплоен): `https://<ваш-фронтенд>.vercel.app/`.
+4. Ссылку на фронтенд: <https://diplom-task-tracker.onrender.com/>.
